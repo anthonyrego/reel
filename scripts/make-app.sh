@@ -24,7 +24,7 @@ bundle_id=${BUNDLE_ID:-com.anthonyrego.reel}
 version=${VERSION:-$(git describe --always --dirty 2>/dev/null || echo dev)}
 version=${version#v}
 build=$version
-icon=$(dirname "$0")/../assets/icon/AppIcon.png
+icon=$(dirname "$0")/../assets/icon
 if [ -n "${RELEASE:-}" ]; then
 	# macOS compares builds by this one: a number that only goes up.
 	build=$(git rev-list --count HEAD)
@@ -53,16 +53,25 @@ cp "$(go env GOROOT)/LICENSE" "$licenses/go.txt"
 chmod 644 "$licenses"/*
 
 icon_key=""
-if [ -f "$icon" ]; then
-	# AppIcon.icns from the 1024 px PNG.
-	set_dir=$(mktemp -d)/AppIcon.iconset
+if [ -f "$icon/AppIcon.svg" ]; then
+	# AppIcon.icns, each size drawn from the SVG (scaling a picture down
+	# blurs it). Up to 32 px it's AppIcon-small, whose edges are on whole
+	# pixels there.
+	work=$(mktemp -d)
+	set_dir=$work/AppIcon.iconset
 	mkdir -p "$set_dir"
+	draw() { # pixels, file name
+		src=AppIcon
+		[ "$1" -gt 32 ] || src=AppIcon-small
+		sed "s/width=\"1024\" height=\"1024\"/width=\"$1\" height=\"$1\"/" "$icon/$src.svg" > "$work/icon.svg"
+		sips -s format png "$work/icon.svg" --out "$set_dir/$2.png" >/dev/null
+	}
 	for s in 16 32 128 256 512; do
-		sips -z $s $s "$icon" --out "$set_dir/icon_${s}x${s}.png" >/dev/null
-		sips -z $((s * 2)) $((s * 2)) "$icon" --out "$set_dir/icon_${s}x${s}@2x.png" >/dev/null
+		draw $s "icon_${s}x${s}"
+		draw $((s * 2)) "icon_${s}x${s}@2x"
 	done
 	iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns"
-	rm -rf "$(dirname "$set_dir")"
+	rm -rf "$work"
 	icon_key="<key>CFBundleIconFile</key><string>AppIcon</string>"
 fi
 
