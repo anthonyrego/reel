@@ -1,3 +1,5 @@
+<img src="assets/icon/AppIcon.svg" width="128" height="128" alt="Reel's icon: three corner brackets and a red record dot">
+
 # Reel
 
 macOS screen recorder software for the things that are easier to show than to type.
