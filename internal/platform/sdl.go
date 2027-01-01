@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -19,14 +20,42 @@ import (
 
 var loadOnce sync.Once
 
-// LoadSDL loads the SDL3 shared library, preferring a system install and
-// falling back to the copy embedded in the binary. Safe to call repeatedly.
+// LoadSDL loads the SDL3 shared library: the one in Reel.app when this is
+// the bundle, else a system install, else the copy embedded in the binary.
+// Safe to call repeatedly.
+//
+// A release runs with the hardened runtime, which only loads libraries
+// signed by the app's own team: the embedded copy, unpacked to a temporary
+// directory, isn't, so scripts/make-app.sh puts a signed one in the bundle.
 func LoadSDL() {
 	loadOnce.Do(func() {
+		if exe, err := os.Executable(); err == nil {
+			if p := bundledSDL(exe); p != "" && sdl.LoadLibrary(p) == nil {
+				return
+			}
+		}
 		if err := sdl.LoadLibrary(sdl.Path()); err != nil {
 			binsdl.Load()
 		}
 	})
+}
+
+// bundledSDL is the SDL beside an executable in an app bundle
+// (Contents/MacOS/reel -> Contents/Frameworks/libSDL3.dylib), or "" when
+// there's none (the bare binary).
+func bundledSDL(exe string) string {
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	dir := filepath.Dir(exe)
+	if filepath.Base(dir) != "MacOS" {
+		return ""
+	}
+	p := filepath.Join(filepath.Dir(dir), "Frameworks", "libSDL3.dylib")
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
 }
 
 // Mode picks how SDL presents the process to the OS.
