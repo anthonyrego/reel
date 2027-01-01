@@ -9,6 +9,11 @@
 # certificate signature makes it "identifier + certificate leaf", which
 # doesn't. SIGN is the certificate's SHA-1 (two certificates can share a name).
 #
+# RELEASE=1 signs it to be given to other people (scripts/dist.sh): the
+# hardened runtime and a secure timestamp, which notarization needs, with
+# the entitlements the mic and the camera need under it. VERSION overrides
+# the version from git.
+#
 # Copied from an earlier project of the author's,
 # plus the usage strings and signing.
 set -eu
@@ -16,12 +21,36 @@ bin=${1:-build/reel}
 app=${2:-build/Reel.app}
 sign=${SIGN:?set SIGN to a codesigning identity (its SHA-1)}
 bundle_id=${BUNDLE_ID:-com.anthonyrego.reel}
-version=$(git describe --always --dirty 2>/dev/null || echo dev)
+version=${VERSION:-$(git describe --always --dirty 2>/dev/null || echo dev)}
+version=${version#v}
+build=$version
 icon=$(dirname "$0")/../assets/icon/AppIcon.png
+if [ -n "${RELEASE:-}" ]; then
+	# macOS compares builds by this one: a number that only goes up.
+	build=$(git rev-list --count HEAD)
+fi
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources/Licenses"
 cp "$bin" "$app/Contents/MacOS/reel"
+
+# SDL, the same copy the binary embeds, where it can be signed as ours
+# (internal/platform's LoadSDL looks here first).
+gunzip -c "$(go list -m -f '{{.Dir}}' github.com/Zyko0/go-sdl3)/bin/binsdl/assets/sdl_$(go env GOARCH).dylib.gz" \
+	> "$app/Contents/Frameworks/libSDL3.dylib"
+chmod 755 "$app/Contents/Frameworks/libSDL3.dylib"
+
+# The licenses of everything in the binary: most ask to come along with it.
+licenses="$app/Contents/Resources/Licenses"
+cp LICENSE "$licenses/reel.txt"
+cp internal/text/fonts/*-LICENSE.txt "$licenses/"
+go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./cmd/reel | sort -u |
+	while read -r mod dir; do
+		[ -f "$dir/LICENSE" ] || continue
+		cp "$dir/LICENSE" "$licenses/$(echo "$mod" | tr / -).txt"
+	done
+cp "$(go env GOROOT)/LICENSE" "$licenses/go.txt"
+chmod 644 "$licenses"/*
 
 icon_key=""
 if [ -f "$icon" ]; then
@@ -49,7 +78,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 	$icon_key
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$version</string>
-	<key>CFBundleVersion</key><string>$version</string>
+	<key>CFBundleVersion</key><string>$build</string>
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>NSHighResolutionCapable</key><true/>
@@ -61,9 +90,17 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# No hardened runtime for dev builds: with it the mic needs an entitlement,
-# and the embedded SDL dylib needs library validation off.
-codesign --force --sign "$sign" --identifier "$bundle_id" "$app"
+# Inside out: the library first, then the app around it.
+if [ -n "${RELEASE:-}" ]; then
+	codesign --force --options runtime --timestamp --sign "$sign" "$app/Contents/Frameworks/libSDL3.dylib"
+	codesign --force --options runtime --timestamp --sign "$sign" --identifier "$bundle_id" \
+		--entitlements "$(dirname "$0")/reel.entitlements" "$app"
+else
+	# No hardened runtime for dev builds: an ad-hoc signature has no team
+	# for it to match the library against.
+	codesign --force --sign "$sign" "$app/Contents/Frameworks/libSDL3.dylib"
+	codesign --force --sign "$sign" --identifier "$bundle_id" "$app"
+fi
 # Finder and the Dock cache icons by bundle; a newer mtime makes them look again.
 touch "$app"
 echo "$app"

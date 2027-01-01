@@ -12,7 +12,12 @@ export REEL_DATA_DIR
 SIGN ?= -
 export SIGN
 
-.PHONY: build app run render selftest record micsync test vet shaders shaders-check check
+# Releases only, also in local.mk: the Developer ID Application certificate
+# (its SHA-1), and the keychain profile made with
+# xcrun notarytool store-credentials.
+export RELEASE_SIGN NOTARY_PROFILE VERSION
+
+.PHONY: build app dist release run render selftest record micsync test vet shaders shaders-check check
 
 build:
 	go build -o build/reel ./cmd/reel
@@ -21,6 +26,15 @@ build:
 # binary started from a terminal records with the terminal's permissions.
 app: build
 	./scripts/make-app.sh build/reel build/Reel.app
+
+# The disk image to give to other people, signed and notarized:
+# make dist VERSION=0.1.0 -> dist/Reel-0.1.0.dmg.
+dist:
+	./scripts/dist.sh
+
+# User only: make dist, then publish it as a GitHub release (and its tag).
+release:
+	./scripts/release.sh
 
 # Opens the bundle through Launch Services, so the permissions are the
 # app's; the data dir goes in through --env, since open doesn't pass the
