@@ -13,7 +13,11 @@ Pick a display, a window or a part of the screen, press ⌃⌥R and talk. Reel r
 
 **Status:** early. The recording pipeline is done and tested (milestones M0–M4); the app (M5), trimming (M6) and the camera (M8) are being tried out. The design and milestones are in [docs/plan.md](docs/plan.md).
 
-## Requirements
+## Install
+
+Download `Reel-<version>.dmg` from the [latest release](https://github.com/anthonyrego/reel/releases/latest), open it and drag Reel to Applications. It needs macOS 15 or later on a Mac with Apple silicon. The first time, Reel asks for Screen Recording (and Microphone, when you record one); macOS may want Reel reopened after that.
+
+## Requirements to build it
 
 - macOS 15 or later (ScreenCaptureKit records a microphone from 15.0). Built and tested on Apple silicon.
 - Go 1.26.5 or later (`GOTOOLCHAIN=auto` fetches it) and the Xcode Command Line Tools.
@@ -34,6 +38,21 @@ echo 'SIGN = <SHA-1>' > local.mk
 ```
 
 Development runs keep their settings, logs and recordings in `.dev/data`; the installed app uses `~/Library/Application Support/Reel` and `~/Movies/Reel`.
+
+### Releases
+
+`make release VERSION=0.1.0` builds Reel.app signed with a Developer ID certificate under the hardened runtime, puts it in a disk image, has Apple notarize it, and publishes it as a GitHub release tagged `v0.1.0`. `make dist VERSION=0.1.0` stops at the disk image, in `dist/`. Both read two more lines from `local.mk`:
+
+```make
+RELEASE_SIGN = <SHA-1 of the Developer ID Application certificate>
+NOTARY_PROFILE = reel-notary
+```
+
+The profile is made once, with an app-specific password from [account.apple.com](https://account.apple.com):
+
+```sh
+xcrun notarytool store-credentials reel-notary --apple-id <Apple ID> --team-id <team ID>
+```
 
 ## How it works
 

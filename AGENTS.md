@@ -45,6 +45,7 @@ It's Go on SDL3 (`github.com/Zyko0/go-sdl3`, purego, no cgo) with our own render
 - **Don't trigger permission prompts from an agent.** The requests only run from the app's buttons.
 - **Never touch the user's real data.** Dev runs set `REEL_DATA_DIR` to `.dev/data` (the Makefile does, and `make run` passes it through `open --env`). Recordings go to `<data>/recordings`, not `~/Movies/Reel`. `reel` with no subcommand opens the app on the real paths, so never run it bare.
 - **Run the app as the signed bundle (`make run`).** macOS gives permissions to the process that's responsible: a binary started from a terminal records with the terminal's permissions, and only `open` makes Reel.app its own. Dev bundles are signed with the user's Apple Development certificate (`SIGN`, its SHA-1) so permissions are kept against "identifier + certificate leaf" and survive rebuilds; `codesign -d -r- build/Reel.app` must show `certificate leaf`, never a `cdhash`. No hardened runtime in dev.
+- **Releases run under the hardened runtime** (`scripts/dist.sh`), which refuses libraries not signed by our team: SDL is loaded from `Reel.app/Contents/Frameworks` (`platform.LoadSDL`), never from the copy the binary unpacks to a temporary directory. Anything new that's dlopened from outside the system has to go there too, and a new protected device needs its key in `scripts/reel.entitlements`. Apple silicon only: `internal/mac`'s callbacks read structs as arm64 passes them. Releases build with `-trimpath` (without it the binary is full of home directory paths). `make release` publishes: user only.
 - **Objective-C exceptions kill the process.** purego can't catch them. Every selector, symbol, constant and protocol `internal/mac` uses goes in its tables (checked by `mac_test.go`); framework constants are read through `Dlsym`, never hard-coded; framework objects are kept in states where they can't throw (AVAssetWriter behind a state machine from M2).
 - **Keep Go off real-time threads.** ScreenCaptureKit's sample handlers run on a dispatch queue we create, not an audio IO thread; they only classify and hand off. No AudioUnit render callbacks.
 - **The core stays pure.** `internal/deps/purity_test.go` has two tiers: the pure packages import neither SDL nor purego nor `internal/mac`; `internal/mac` never imports SDL. Add new packages to its lists.
@@ -76,6 +77,8 @@ REEL_DATA_DIR=$PWD/.dev/data ./build/reel selftest -for 12s -camera </dev/null  
 ./build/reel analyze [-flash-period 500ms] FILE.mp4   # dev: the same checks on any recording
 REEL_DATA_DIR=$PWD/.dev/data ./build/reel app -exit-after 4s </dev/null >/dev/null 2>&1   # a short window run from an agent (-trim FILE: open on the trim screen; -play FILE -muted: on the player screen, playing without sound, its stats in app.log at the end; -fake-camera: the bubble with the fake camera, as if reel were in front)
 codesign -d -r- build/Reel.app   # must say certificate leaf
+make dist VERSION=0.1.0      # dist/Reel-0.1.0.dmg, signed with RELEASE_SIGN; notarized (so uploaded to Apple) when NOTARY_PROFILE is set
+make release VERSION=0.1.0   # user only: make dist, then a GitHub release with its tag (needs a clean tree, pushed, and gh auth login)
 ```
 Logs: `.dev/data/logs/<subcommand>.log`.
 
